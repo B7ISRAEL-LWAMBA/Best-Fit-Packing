@@ -86,6 +86,21 @@ Both methods process the same 1,500 tokens. Best-Fit Packing keeps all three doc
 
 The objective is to minimize the number of sequences while avoiding cuts that are not required by the sequence limit. This is a form of the bin-packing problem: document chunks are items, token counts are item sizes, and training sequences are bins of capacity $L$. [1, 2, 5]
 
+### What earlier approaches did, and what this paper adds
+
+| | Goal | What happens to documents |
+|---|---|---|
+| **Padding** | Keep each example separate | Kept whole, but many positions are wasted |
+| **Concatenation** (standard LLM pretraining) | Use every position | Cut wherever the $L$-token boundary falls |
+| **Earlier sequence packing** (Krell et al., 2021) | Remove padding to **speed up** training of models such as BERT, without hurting accuracy | Short examples are combined, with masking so they do not attend to each other |
+| **Best-Fit Packing** (this paper) | Remove **unnecessary truncation** to **improve model quality** | Kept whole unless longer than $L$ |
+
+Packing itself was not new. The paper's contributions are:
+
+1. **A diagnosis.** Concatenation's truncation is not just an inefficiency to tolerate: it removes context the model needs and is linked to measurable failures, such as code that uses undefined names.
+2. **A scalable fix.** An $O(N\log L)$ Best-Fit Decreasing implementation that packs billions of documents with almost no extra sequences (Section 6, Packing efficiency).
+3. **Evidence at pretraining scale.** 7B and 13B models trained on hundreds of billions of tokens, with the packing method as the only change.
+
 ## 4. The Packing Algorithm
 
 Finding an optimal packing is NP-hard. The authors instead use Best-Fit Decreasing (BFD), an approximation algorithm.
@@ -199,6 +214,24 @@ The method has several limitations:
 - BFD does not guarantee the optimal number of sequences.
 - The gains are not uniform across tasks. For example, average commonsense and closed-book QA performance at 2,048 tokens improved from 64.38% to 64.84%, much less than the improvement on MemoTrap. [1, Table 7]
 
+### What this means for your own work
+
+You do not need to pretrain a 13B model to use this idea. Any time you train or fine-tune on packed sequences, ask:
+
+1. **Are documents being cut?** Run your document lengths through `stats()` from [`src/packing.py`](src/packing.py) with your sequence length and compare the `needless_splits` of `concatenate_then_split` and `best_fit_packing`:
+
+   ```python
+   from src.packing import concatenate_then_split, best_fit_packing, stats
+   docs = [[0] * n for n in my_token_counts]     # one list per document
+   for fn in (concatenate_then_split, best_fit_packing):
+       print(fn.__name__, stats(fn(docs, 2048), docs, 2048))
+   ```
+
+2. **Can tokens attend across documents?** If several examples share a sequence, check that your training code uses a document mask (Section 5), not only a causal mask.
+3. **How long are your documents compared with $L$?** If most are longer than $L$, they must be cut anyway, and Best-Fit Packing has little to offer. If most are shorter, it can remove nearly all cuts for free.
+
+The payoff is largest when the target task depends on earlier context: answering questions about a passage, or generating code that uses earlier definitions.
+
 ### Isolating the effect of packing
 
 One concern with the main comparison is that the authors changed both the packing strategy and the attention mask. Their ablation study separates these two changes:
@@ -212,6 +245,14 @@ One concern with the main comparison is that the authors changed both the packin
 *Source: [1], Table 10.*
 
 Masking alone improves the average reading score by 1.21 percentage points. Switching to Best-Fit Packing with the same masking policy adds another 1.00 percentage point. This supports the argument that preserving document boundaries contributes to the improvement independently of masking in this experiment.
+
+It also qualifies the headline claim. Of the 2.21-point total gain, about **half (1.21 points) comes from the attention mask alone**, which any concatenation pipeline could adopt without changing how it packs. Only the remaining 1.00 point is attributable to fewer truncations. The paper's title credits truncation, but a practitioner who adds only document masking would capture much of the benefit.
+
+### Our critique and open questions
+
+- **Small absolute gains on some benchmarks.** HumanEval Pass@1 rises by 0.78 points (17.54% → 18.32%). The drop in undefined-name errors (9.52% → 3.97%) is the more convincing code evidence, because it targets the exact failure that truncation should cause.
+- **Packing changes how data is grouped.** Best-Fit places documents by length rather than in their original order. With document masking, documents in one sequence cannot see each other, but the grouping could still interact with other parts of a data pipeline, such as data mixing or curricula. Teams adopting it should check this for their own setup.
+- **Long-context training.** As context windows grow, more documents fit whole even under concatenation, so the number of needless cuts shrinks. The paper tests 2,048 and 8,192 tokens; how much benefit remains at much longer $L$ is an open question.
 
 Our main takeaway is that the method is most compelling when a dataset contains many documents that fit together efficiently and the target tasks require contextual understanding. A useful follow-up would be to compare packing strategies under a fixed compute budget on corpora with substantially different document-length distributions.
 
