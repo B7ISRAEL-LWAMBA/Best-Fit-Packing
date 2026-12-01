@@ -164,7 +164,7 @@ For two documents, A and B, with three tokens each, the mask has the following p
 | B2 | 0 | 0 | 0 | 1 | 1 | 0 |
 | B3 | 0 | 0 | 0 | 1 | 1 | 1 |
 
-*1 = attention allowed; 0 = attention blocked. These are permissions, not the learned attention weights or numerical values of $M$.*
+*1 = attention allowed; 0 = attention blocked.*
 
 For instance, B2 can attend to B1 and itself, but not to B3 or any token from Document A. Documents can therefore share sequence capacity without being treated as one continuous passage. [1, Appendix C.1; 3, 4]
 
@@ -183,7 +183,7 @@ The results below use a sequence length of 2,048 tokens.
 | HumanEval (Pass@1) ↑ | 17.54% | 18.32% | +4.4% |
 | MBPP (undefined-name error rate) ↓ | 9.52% | 3.97% | −58.3% |
 
-*Source: [1], Tables 4, 5 and 9. Relative changes are calculated against the concatenation baseline; they are not percentage-point differences.*
+*Source: [1], Tables 4, 5 and 9. Relative changes are calculated against the concatenation baseline and are not percentage-point differences.*
 
 Reading comprehension measures performance on questions about supplied passages. MemoTrap tests whether a model follows instructions that conflict with memorized patterns. HumanEval Pass@1 measures the probability that a single generated code solution passes the tests. The MBPP error rate measures the proportion of generated programs containing at least one undefined-name error.
 
@@ -211,7 +211,6 @@ The method has several limitations:
 
 - Documents longer than the sequence limit still require splitting.
 - Some combinations of document lengths require additional sequences and padding.
-- BFD does not guarantee the optimal number of sequences.
 - The gains are not uniform across tasks. For example, average commonsense and closed-book QA performance at 2,048 tokens improved from 64.38% to 64.84%, much less than the improvement on MemoTrap. [1, Table 7]
 
 ### What this means for your own work
